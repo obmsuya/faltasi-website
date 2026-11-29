@@ -850,7 +850,11 @@ def webhook(request):
                         create_request_workflow(business_request)
         elif not product_flow_handled:
             is_product_enquiry = general_ai_attempted and isinstance(general_ai_result, dict) and (general_ai_result.get('intent') == 'product_enquiry')
-            if general_ai_attempted and (not is_product_enquiry):
+            if (
+                general_ai_attempted
+                and isinstance(general_ai_result, dict)
+                and not is_product_enquiry
+            ):
                 product_reply = None
                 if not reply:
                     reply = _get_configured_whatsapp_message(organization, 'fallback', getattr(organization, 'language', 'sw'))

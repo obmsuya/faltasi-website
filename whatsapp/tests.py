@@ -668,7 +668,7 @@ class WhatsAppMarketingInvitationWebhookTests(TestCase):
                                         "timestamp": "1794000000",
                                         "type": "text",
                                         "text": {
-                                            "body": "Hello"
+                                            "body": "Hello",
                                         },
                                     }
                                 ],
@@ -685,34 +685,41 @@ class WhatsAppMarketingInvitationWebhookTests(TestCase):
             content_type="application/json",
         )
 
-        with patch(
-            "whatsapp.views.verify_meta_webhook_signature",
-            return_value=True,
-        ), patch(
-            "whatsapp.views.handle_whatsapp_product_conversation",
-            return_value=None,
-        ), patch(
-            "whatsapp.views.get_ai_general_interpretation",
-            return_value={
-                "action": "reply",
-                "intent": "greeting",
-                "answer": "Hello! How can I help you today?",
-                "language": "en",
-            },
-        ), patch(
-            "whatsapp.views.get_ai_product_discovery_reply",
-            return_value=None,
-        ), patch(
-            "whatsapp.views.find_request_category",
-            return_value=None,
-        ), patch(
-            "whatsapp.views.search_whatsapp_products",
-            return_value=None,
-        ), patch(
-            "whatsapp.views.send_whatsapp_message",
-            return_value=response,
-        ) as mock_send:
-
+        with (
+            patch(
+                "whatsapp.views.verify_meta_webhook_signature",
+                return_value=True,
+            ),
+            patch(
+                "whatsapp.views.handle_whatsapp_product_conversation",
+                return_value=None,
+            ),
+            patch(
+                "whatsapp.views.get_ai_general_interpretation",
+                return_value={
+                    "action": "reply",
+                    "intent": "greeting",
+                    "answer": "Hello! How can I help you today?",
+                    "language": "en",
+                },
+            ),
+            patch(
+                "whatsapp.views.get_ai_product_discovery_reply",
+                return_value=None,
+            ),
+            patch(
+                "whatsapp.views.find_request_category",
+                return_value=None,
+            ),
+            patch(
+                "whatsapp.views.search_whatsapp_products",
+                return_value=None,
+            ),
+            patch(
+                "whatsapp.views.send_whatsapp_message",
+                return_value=response,
+            ) as mock_send,
+        ):
             webhook_response = webhook(request)
 
         return webhook_response, mock_send
@@ -2235,7 +2242,14 @@ class WhatsAppProductDiscoveryWebhookTests(TestCase):
         }
         return response
 
-    def send_webhook_message(self, message_id, message_text):
+    def send_webhook_message(
+        self,
+        message_id,
+        message_text,
+        *,
+        catalogue_result=None,
+        discovery_returns_none=False,
+    ):
         payload = {
             "object": "whatsapp_business_account",
             "entry": [
@@ -2297,14 +2311,18 @@ class WhatsAppProductDiscoveryWebhookTests(TestCase):
             ) as mock_general_ai,
             patch(
                 "whatsapp.views.search_whatsapp_products",
-                return_value=None,
+                return_value=catalogue_result,
             ) as mock_catalogue_search,
             patch(
                 "whatsapp.views.get_ai_product_discovery_reply",
-                return_value={
-                    "reply": "I found some options for your design work.",
-                    "product_reply": None,
-                },
+                return_value=(
+                    None
+                    if discovery_returns_none
+                    else {
+                        "reply": "I found some options for your design work.",
+                        "product_reply": None,
+                    }
+                ),
             ) as mock_discovery,
             patch(
                 "whatsapp.views.send_whatsapp_message",
@@ -2380,6 +2398,35 @@ class WhatsAppProductDiscoveryWebhookTests(TestCase):
             self.state.data["other_existing_data"],
             "preserve this",
         )
+
+    def test_general_ai_failure_continues_to_product_discovery_and_catalogue(self):
+        # A fresh conversation must not be treated as a pending clarification.
+        self.state.current_step = None
+        self.state.waiting_for = None
+        self.state.data = {"other_existing_data": "preserve this"}
+        self.state.save(update_fields=["current_step", "waiting_for", "data"])
+
+        catalogue_reply = "Here is a matching laptop from our catalogue."
+
+        (
+            response,
+            mock_general_ai,
+            mock_catalogue_search,
+            mock_discovery,
+            mock_send,
+        ) = self.send_webhook_message(
+            "wamid.test_general_ai_failure_001",
+            "Natafuta laptop",
+            catalogue_result=catalogue_reply,
+            discovery_returns_none=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        mock_general_ai.assert_called_once()
+        mock_discovery.assert_called_once()
+        mock_catalogue_search.assert_called_once()
+        mock_send.assert_called_once()
+        self.assertIn(catalogue_reply, mock_send.call_args.args[2])
 
     def test_ai_search_query_is_executed_by_django_catalogue_search(self):
         from products.models import Product

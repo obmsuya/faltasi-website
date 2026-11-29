@@ -46,7 +46,7 @@ ALLOWED_HOSTS = [
     "localhost",
     "faltasi.com",
     ".faltasi.com",
-    #"aggregate-flirt-primer.ngrok-free.dev",
+    # "aggregate-flirt-primer.ngrok-free.dev",
 ]
 
 
@@ -239,20 +239,20 @@ USE_TZ = True
 # Static files
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-# Local Windows GeoDjango libraries (QGIS)
+# Local Windows GeoDjango libraries (OSGeo4W)
 if os.environ.get("DJANGO_ENV") == "local" and os.name == "nt":
-    QGIS_ROOT = Path(r"C:\Program Files\QGIS 3.44.15")
-    QGIS_BIN = QGIS_ROOT / "bin"
+    OSGeo4W_ROOT = Path(r"C:\OSGeo4W")
+    OSGeo4W_BIN = OSGeo4W_ROOT / "bin"
 
-    GDAL_LIBRARY_PATH = str(QGIS_BIN / "gdal313.dll")
-    GEOS_LIBRARY_PATH = str(QGIS_BIN / "geos_c.dll")
+    GDAL_LIBRARY_PATH = str(OSGeo4W_BIN / "gdal313.dll")
+    GEOS_LIBRARY_PATH = str(OSGeo4W_BIN / "geos_c.dll")
 
     _GIS_DLL_DIRECTORY_HANDLES = []
 
     for _dll_dir in (
-        QGIS_BIN,
-        QGIS_ROOT / "apps" / "gdal" / "lib",
-        QGIS_ROOT / "apps" / "proj" / "lib",
+        OSGeo4W_BIN,
+        OSGeo4W_ROOT / "apps" / "gdal" / "lib",
+        OSGeo4W_ROOT / "share" / "proj",
     ):
         if _dll_dir.is_dir():
             _GIS_DLL_DIRECTORY_HANDLES.append(
