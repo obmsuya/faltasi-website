@@ -724,6 +724,12 @@ class WhatsAppLocationRecord(models.Model):
         help_text="Name of the person, property owner, business, or subject.",
     )
 
+    contact_person_name = models.CharField(
+        max_length=255,
+        blank=True,
+        help_text="Name of the person to contact at the business or property.",
+    )
+
     subject_phone = models.CharField(
         max_length=30,
         blank=True,

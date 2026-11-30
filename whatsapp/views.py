@@ -702,6 +702,7 @@ def webhook(request):
                         'waiting_for': [
                             'place_name',
                             'business_name',
+                            'contact_person_name',
                             'subject_phone',
                         ],
                     }
@@ -711,11 +712,13 @@ def webhook(request):
 
                 reply = (
                     "Thank you for sharing the location. Please provide these "
-                    "three details so we can complete the location record:\n\n"
-                    "Place: [Place name]\n"
-                    "Business/property: [Business or property name]\n"
-                    "Phone: [Phone number associated with the place]\n\n"
-                    "You can send all three details in one message."
+                    "four details so we can complete the location record:\n\n"
+                    "Place/Area: [e.g. Changombe]\n"
+                    "Business/Property: [e.g. Chalinze Store]\n"
+                    "Contact Person: [e.g. Ali]\n"
+                    "Contact Phone: [e.g. 0764819996]\n\n"
+                    "You can send all four details in one message, "
+                    "or send them one at a time."
                 )
 
 
@@ -761,12 +764,22 @@ def webhook(request):
                 field_aliases = {
                     'place': 'place_name',
                     'place name': 'place_name',
+                    'place/area': 'place_name',
+                    'area': 'place_name',
+
                     'business': 'business_name',
                     'business name': 'business_name',
                     'business/property': 'business_name',
                     'property': 'business_name',
                     'property name': 'business_name',
+
+                    'contact person': 'contact_person_name',
+                    'contact person name': 'contact_person_name',
+                    'person': 'contact_person_name',
+                    'name': 'contact_person_name',
+
                     'phone': 'subject_phone',
+                    'contact phone': 'subject_phone',
                     'phone number': 'subject_phone',
                 }
 
@@ -783,13 +796,24 @@ def webhook(request):
                     if field_key and value:
                         parsed_details[field_key] = value
 
-                # Accept one unlabelled answer for the next missing field.
+                # Accept multiple comma-separated answers in the requested order.
                 if not parsed_details and waiting_for:
-                    parsed_details[waiting_for[0]] = text.strip()
+                    answers = [
+                        part.strip()
+                        for part in text.split(',')
+                        if part.strip()
+                    ]
+
+                    if len(answers) > 1:
+                        for field_key, value in zip(waiting_for, answers):
+                            parsed_details[field_key] = value
+                    else:
+                        parsed_details[waiting_for[0]] = text.strip()
 
                 old_values = {
                     'location_name': location_record.location_name,
                     'subject_name': location_record.subject_name,
+                    'contact_person_name': location_record.contact_person_name,
                     'subject_phone': location_record.subject_phone,
                 }
 
@@ -797,10 +821,14 @@ def webhook(request):
                     location_record.location_name = (
                         parsed_details['place_name']
                     )
-
+                
                 if 'business_name' in parsed_details:
                     location_record.subject_name = (
                         parsed_details['business_name']
+                    )
+                if 'contact_person_name' in parsed_details:
+                    location_record.contact_person_name = (
+                        parsed_details['contact_person_name']
                     )
 
                 if 'subject_phone' in parsed_details:
@@ -833,6 +861,7 @@ def webhook(request):
                         new_values={
                             'location_name': location_record.location_name,
                             'subject_name': location_record.subject_name,
+                            'contact_person_name': location_record.contact_person_name,
                             'subject_phone': location_record.subject_phone,
                         },
                     )
@@ -857,6 +886,7 @@ def webhook(request):
                     missing_labels = {
                         'place_name': 'Place name',
                         'business_name': 'Business/property name',
+                        'contact_person_name': 'Contact person',
                         'subject_phone': 'Phone number',
                     }
 

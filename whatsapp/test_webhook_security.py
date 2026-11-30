@@ -461,6 +461,7 @@ class WhatsAppLocationCollectionWebhookTests(TestCase):
         followup_text = (
             "Place: Kariakoo Market\n"
             "Business/property: Faltasi Office\n"
+            "Contact Person: Ali\n"
             "Phone: +255700123456"
         )
 
@@ -482,6 +483,10 @@ class WhatsAppLocationCollectionWebhookTests(TestCase):
         self.assertEqual(
             record.subject_name,
             "Faltasi Office",
+        )
+        self.assertEqual(
+            record.contact_person_name,
+            "Ali",
         )
 
         self.assertEqual(
