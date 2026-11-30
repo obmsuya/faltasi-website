@@ -14,13 +14,55 @@ import re
 import hmac
 import hashlib
 from urllib.parse import urlsplit
-from .models import WhatsAppPhoneNumber, WhatsAppConnection, Conversation, ConversationState, Message
+from .models import (
+    WhatsAppPhoneNumber,
+    WhatsAppConnection,
+    Conversation,
+    ConversationState,
+    Message,
+    WhatsAppLocationRecord,
+    WhatsAppLocationRecordHistory,
+)
 from customers.models import Customer
 from products.models import Product
 from business_requests.models import BusinessRequest, RequestCategory
 from .handover import activate_human_handover
 from business_requests.whatsapp_config import get_whatsapp_message
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from decimal import Decimal, InvalidOperation
+
 logger = logging.getLogger(__name__)
+
+def extract_whatsapp_location(message):
+    """
+    Extract and validate coordinates from a native WhatsApp location message.
+    """
+    location_data = message.get('location') or {}
+
+    try:
+        latitude = Decimal(str(location_data.get('latitude')))
+        longitude = Decimal(str(location_data.get('longitude')))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+    if not latitude.is_finite() or not longitude.is_finite():
+        return None
+
+    if not (-90 <= latitude <= 90):
+        return None
+
+    if not (-180 <= longitude <= 180):
+        return None
+
+    return {
+        'latitude': latitude,
+        'longitude': longitude,
+        'name': str(location_data.get('name') or '').strip(),
+        'address': str(location_data.get('address') or '').strip(),
+        'url': str(location_data.get('url') or '').strip(),
+        'raw': location_data,
+    }
 
 def _whatsapp_ai_is_enabled(organization):
     """Read the active organization's WhatsApp AI switch safely."""
@@ -533,13 +575,24 @@ def webhook(request):
                 return JsonResponse({'status': 'ok', 'duplicate': True})
         sender = normalize_phone_number(message.get('from'))
         message_type = message.get('type')
-        if message_type != 'text':
-            return JsonResponse({'status': 'ok', 'message': 'Non-text message received'})
-        text = message.get('text', {}).get('body', '').strip()
+        # Accept text messages and native WhatsApp location pins.
+        if message_type not in {'text', 'location'}:
+            return JsonResponse({
+                'status': 'ok',
+                'message': 'Unsupported message type'
+            })
+
+        if message_type == 'location':
+            text = ''
+        else:
+            text = message.get('text', {}).get('body', '').strip()
+
         if not sender:
             return JsonResponse({'status': 'ok'})
-        if not text:
+
+        if message_type == 'text' and not text:
             return JsonResponse({'status': 'ok'})
+
         customer = Customer.objects.filter(organization=organization, phone=sender).first()
         if customer:
             pass
@@ -565,7 +618,7 @@ def webhook(request):
                 state.current_step = None
                 state.waiting_for = None
                 state.save()
-        incoming_message = Message.objects.create(organization=organization, conversation=conversation, direction='incoming', sender_type='customer', message_type=message_type, content=text, delivery_status='delivered', whatsapp_message_id=whatsapp_message_id, metadata=message)
+        incoming_message = Message.objects.create(organization=organization, conversation=conversation, direction='incoming', sender_type='customer', message_type=message_type, content=text or 'Shared WhatsApp location', delivery_status='delivered', whatsapp_message_id=whatsapp_message_id, metadata=message)
         conversation.save(update_fields=['last_message_at'])
         state_data = state.data or {}
         stored_category_name = state_data.get('category')
@@ -578,8 +631,257 @@ def webhook(request):
         product_images_to_send = []
         should_send_product_marketing_template = False
         reply = None
-        consent_reply = process_whatsapp_marketing_consent(customer, text)
-        if consent_reply is not None:
+
+
+        location_flow_handled = False
+
+        if message_type == 'location':
+            location_flow_handled = True
+            product_flow_handled = True
+            detected_category = None
+
+            location_data = extract_whatsapp_location(message)
+
+            if not location_data:
+                reply = (
+                    "I could not read the location coordinates. "
+                    "Please share your WhatsApp location pin again."
+                )
+            else:
+                collector_name = (
+                    getattr(customer, 'name', '')
+                    or getattr(customer, 'full_name', '')
+                    or sender
+                )
+
+                with transaction.atomic():
+                    location_record = WhatsAppLocationRecord(
+                        organization=organization,
+                        conversation=conversation,
+                        source_message=incoming_message,
+                        collector_name=collector_name,
+                        collector_phone=sender,
+                        subject_name='Pending details',
+                        latitude=location_data['latitude'],
+                        longitude=location_data['longitude'],
+                        location_name=location_data['name'],
+                        location_address=location_data['address'],
+                        source='whatsapp_pin',
+                        source_url=location_data['url'],
+                        source_metadata={
+                            'details_pending': True,
+                            'original_location': location_data['raw'],
+                        },
+                        status='pending_review',
+                        collected_at=timezone.now(),
+                    )
+
+                    location_record.full_clean()
+                    location_record.save()
+
+                    WhatsAppLocationRecordHistory.objects.create(
+                        organization=organization,
+                        location_record=location_record,
+                        reference=location_record.reference,
+                        action='created',
+                        actor=None,
+                        reason='Location collected through WhatsApp.',
+                        new_values={
+                            'collector_name': location_record.collector_name,
+                            'collector_phone': location_record.collector_phone,
+                            'latitude': str(location_record.latitude),
+                            'longitude': str(location_record.longitude),
+                            'source': location_record.source,
+                            'status': location_record.status,
+                        },
+                    )
+
+                    updated_state_data = dict(state.data or {})
+                    updated_state_data['whatsapp_location_collection'] = {
+                        'record_id': location_record.pk,
+                        'waiting_for': [
+                            'place_name',
+                            'business_name',
+                            'subject_phone',
+                        ],
+                    }
+
+                    state.data = updated_state_data
+                    state.save()
+
+                reply = (
+                    "Thank you for sharing the location. Please provide these "
+                    "three details so we can complete the location record:\n\n"
+                    "Place: [Place name]\n"
+                    "Business/property: [Business or property name]\n"
+                    "Phone: [Phone number associated with the place]\n\n"
+                    "You can send all three details in one message."
+                )
+
+
+        elif (
+            message_type == 'text'
+            and isinstance(state.data, dict)
+            and isinstance(
+                state.data.get('whatsapp_location_collection'), dict
+            )
+            and text.strip().upper() not in {'YES', 'NO', 'STOP'}
+        ):
+            location_flow_handled = True
+            product_flow_handled = True
+            detected_category = None
+
+            collection_state = state.data['whatsapp_location_collection']
+
+            location_record = WhatsAppLocationRecord.objects.filter(
+                pk=collection_state.get('record_id'),
+                organization=organization,
+                conversation=conversation,
+                is_deleted=False,
+            ).first()
+
+            if not location_record:
+                updated_state_data = dict(state.data)
+                updated_state_data.pop(
+                    'whatsapp_location_collection', None
+                )
+                state.data = updated_state_data
+                state.save()
+
+                reply = (
+                    "I could not find the pending location record. "
+                    "Please share the location pin again."
+                )
+            else:
+                waiting_for = list(
+                    collection_state.get('waiting_for') or []
+                )
+                parsed_details = {}
+
+                field_aliases = {
+                    'place': 'place_name',
+                    'place name': 'place_name',
+                    'business': 'business_name',
+                    'business name': 'business_name',
+                    'business/property': 'business_name',
+                    'property': 'business_name',
+                    'property name': 'business_name',
+                    'phone': 'subject_phone',
+                    'phone number': 'subject_phone',
+                }
+
+                for part in text.replace(';', '\n').splitlines():
+                    if ':' not in part:
+                        continue
+
+                    label, value = part.split(':', 1)
+                    field_key = field_aliases.get(
+                        label.strip().lower()
+                    )
+                    value = value.strip()
+
+                    if field_key and value:
+                        parsed_details[field_key] = value
+
+                # Accept one unlabelled answer for the next missing field.
+                if not parsed_details and waiting_for:
+                    parsed_details[waiting_for[0]] = text.strip()
+
+                old_values = {
+                    'location_name': location_record.location_name,
+                    'subject_name': location_record.subject_name,
+                    'subject_phone': location_record.subject_phone,
+                }
+
+                if 'place_name' in parsed_details:
+                    location_record.location_name = (
+                        parsed_details['place_name']
+                    )
+
+                if 'business_name' in parsed_details:
+                    location_record.subject_name = (
+                        parsed_details['business_name']
+                    )
+
+                if 'subject_phone' in parsed_details:
+                    location_record.subject_phone = (
+                        parsed_details['subject_phone']
+                    )
+
+                for completed_field in parsed_details:
+                    if completed_field in waiting_for:
+                        waiting_for.remove(completed_field)
+
+                metadata = dict(location_record.source_metadata or {})
+                metadata['details_pending'] = bool(waiting_for)
+                location_record.source_metadata = metadata
+
+                with transaction.atomic():
+                    location_record.full_clean()
+                    location_record.save()
+
+                    WhatsAppLocationRecordHistory.objects.create(
+                        organization=organization,
+                        location_record=location_record,
+                        reference=location_record.reference,
+                        action='updated',
+                        actor=None,
+                        reason=(
+                            'Location details received through WhatsApp.'
+                        ),
+                        old_values=old_values,
+                        new_values={
+                            'location_name': location_record.location_name,
+                            'subject_name': location_record.subject_name,
+                            'subject_phone': location_record.subject_phone,
+                        },
+                    )
+
+                    updated_state_data = dict(state.data)
+
+                    if waiting_for:
+                        updated_collection_state = dict(collection_state)
+                        updated_collection_state['waiting_for'] = waiting_for
+                        updated_state_data[
+                            'whatsapp_location_collection'
+                        ] = updated_collection_state
+                    else:
+                        updated_state_data.pop(
+                            'whatsapp_location_collection', None
+                        )
+
+                    state.data = updated_state_data
+                    state.save()
+
+                if waiting_for:
+                    missing_labels = {
+                        'place_name': 'Place name',
+                        'business_name': 'Business/property name',
+                        'subject_phone': 'Phone number',
+                    }
+
+                    reply = (
+                        "Thank you. I have saved those details. "
+                        "Please provide the remaining information:\n\n"
+                        + '\n'.join(
+                            f"{missing_labels[field]}: "
+                            for field in waiting_for
+                        )
+                    )
+                else:
+                    reply = (
+                        "Thank you. The location details have been saved "
+                        "successfully and the record is pending review."
+                    )
+
+        consent_reply = (
+            None if location_flow_handled
+            else process_whatsapp_marketing_consent(customer, text)
+        )
+
+        if location_flow_handled:
+            pass
+        elif consent_reply is not None:
             reply = consent_reply
             product_flow_handled = True
             detected_category = None
@@ -933,7 +1235,7 @@ def webhook(request):
 
 
         marketing_invitation_included = False
-        if customer and customer.phone_status == 'active' and (customer.status == 'active') and (not customer.whatsapp_marketing_opt_in) and (not customer.whatsapp_marketing_invitation_sent_at) and (not customer.whatsapp_marketing_declined_at) and (not customer.whatsapp_marketing_opt_out_at):
+        if not location_flow_handled and customer and customer.phone_status == 'active' and (customer.status == 'active') and (not customer.whatsapp_marketing_opt_in) and (not customer.whatsapp_marketing_invitation_sent_at) and (not customer.whatsapp_marketing_declined_at) and (not customer.whatsapp_marketing_opt_out_at):
             organization_language = (getattr(customer.organization, 'language', None) or '').strip().lower().replace('-', '_')
             marketing_invitation = _get_configured_whatsapp_message(customer.organization, 'marketing_invitation', organization_language or 'sw')
             if marketing_invitation:
