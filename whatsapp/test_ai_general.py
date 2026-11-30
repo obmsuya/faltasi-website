@@ -125,6 +125,16 @@ class GeneralAIResponseTests(SimpleTestCase):
             instructions,
         )
 
+    def test_prompt_routes_standalone_product_names_to_product_discovery(self):
+        instructions = _general_ai_instructions()
+
+        self.assertIn("PRODUCT-ENQUIRY CLASSIFICATION:", instructions)
+        self.assertIn("even when the customer sends only one or two words", instructions)
+        self.assertIn('such as "laptop"', instructions)
+        self.assertIn("route_existing so Django can search the real product catalogue.", instructions)
+        self.assertIn("Do not answer a product enquiry with a generic statement", instructions)
+        self.assertIn("A greeting remains a greeting", instructions)
+
 
 class GeneralAIServiceTests(SimpleTestCase):
 

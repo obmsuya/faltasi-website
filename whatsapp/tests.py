@@ -2249,6 +2249,7 @@ class WhatsAppProductDiscoveryWebhookTests(TestCase):
         *,
         catalogue_result=None,
         discovery_returns_none=False,
+        general_ai_result=None,
     ):
         payload = {
             "object": "whatsapp_business_account",
@@ -2307,7 +2308,7 @@ class WhatsAppProductDiscoveryWebhookTests(TestCase):
             ),
             patch(
                 "whatsapp.views.get_ai_general_interpretation",
-                return_value=None,
+                return_value=general_ai_result,
             ) as mock_general_ai,
             patch(
                 "whatsapp.views.search_whatsapp_products",
@@ -2397,6 +2398,40 @@ class WhatsAppProductDiscoveryWebhookTests(TestCase):
         self.assertEqual(
             self.state.data["other_existing_data"],
             "preserve this",
+        )
+
+    def test_product_enquiry_classification_routes_to_product_discovery(self):
+        # A new one-word product enquiry must reach the discovery handler.
+        self.state.current_step = None
+        self.state.waiting_for = None
+        self.state.data = {"other_existing_data": "preserve this"}
+        self.state.save(update_fields=["current_step", "waiting_for", "data"])
+
+        (
+            response,
+            mock_general_ai,
+            mock_catalogue_search,
+            mock_discovery,
+            mock_send,
+        ) = self.send_webhook_message(
+            "wamid.test_standalone_laptop_001",
+            "laptop",
+            general_ai_result={
+                "action": "route_existing",
+                "intent": "product_enquiry",
+                "answer": "",
+                "language": "en",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        mock_general_ai.assert_called_once()
+        mock_discovery.assert_called_once()
+        mock_catalogue_search.assert_not_called()
+        mock_send.assert_called_once()
+        self.assertIn(
+            "I found some options for your design work.",
+            mock_send.call_args.args[2],
         )
 
     def test_general_ai_failure_continues_to_product_discovery_and_catalogue(self):

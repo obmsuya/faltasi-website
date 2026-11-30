@@ -1529,6 +1529,20 @@ Use recent conversation context when the current message is short.
 Understand the current message using recent conversation history.
 Do not depend on predefined keyword or phrase lists.
 
+PRODUCT-ENQUIRY CLASSIFICATION:
+A message that names a product or product category is a product_enquiry,
+even when the customer sends only one or two words. For example, a standalone
+message such as "laptop" can be a request to discover or enquire about laptops.
+Classify product names, product categories, and requests to find, buy, compare,
+check availability, or ask the price of a product as product_enquiry. Use
+route_existing so Django can search the real product catalogue.
+Do not answer a product enquiry with a generic statement that product
+information or availability is unknown. Do not classify a short product name
+as general_enquiry or unclear merely because the message is brief.
+A greeting remains a greeting; a question about the business rather than a
+product remains a general_enquiry. Use the actual meaning and context, not
+a fixed list of product keywords.
+
 HUMAN SUPPORT HANDOVER:
 Only classify a message as human_support when the customer clearly
 requests to speak with a human, staff member, or customer service agent,
