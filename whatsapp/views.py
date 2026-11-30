@@ -907,6 +907,31 @@ def webhook(request):
                 products_by_id = Product.objects.filter(organization=organization, id__in=displayed_product_ids, is_active=True, deleted_at__isnull=True, show_on_whatsapp=True).in_bulk()
                 product_images_to_send = [products_by_id[product_id] for product_id in displayed_product_ids if product_id in products_by_id]
 
+
+            if product_reply and product_images_to_send:
+                from products.services.whatsapp_discovery import (
+                    get_product_discovery_settings,
+                    get_product_discovery_message,
+                )
+
+                configuration = get_product_discovery_settings(organization)
+                language = getattr(organization, 'language', None)
+
+                intro = get_product_discovery_message(
+                    configuration, 'intro', language
+                )
+                another_option_prompt = get_product_discovery_message(
+                    configuration, 'another_option_prompt', language
+                )
+
+                short_reply = '\n\n'.join(
+                    part for part in (intro, another_option_prompt) if part
+                )
+
+                if short_reply:
+                    reply = short_reply
+
+
         marketing_invitation_included = False
         if customer and customer.phone_status == 'active' and (customer.status == 'active') and (not customer.whatsapp_marketing_opt_in) and (not customer.whatsapp_marketing_invitation_sent_at) and (not customer.whatsapp_marketing_declined_at) and (not customer.whatsapp_marketing_opt_out_at):
             organization_language = (getattr(customer.organization, 'language', None) or '').strip().lower().replace('-', '_')
