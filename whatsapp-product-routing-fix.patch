@@ -1,0 +1,101 @@
+--- a/whatsapp/ai_service.py
++++ b/whatsapp/ai_service.py
+@@ -1529,6 +1529,20 @@
+ Understand the current message using recent conversation history.
+ Do not depend on predefined keyword or phrase lists.
+ 
++PRODUCT-ENQUIRY CLASSIFICATION:
++A message that names a product or product category is a product_enquiry,
++even when the customer sends only one or two words. For example, a standalone
++message such as "laptop" can be a request to discover or enquire about laptops.
++Classify product names, product categories, and requests to find, buy, compare,
++check availability, or ask the price of a product as product_enquiry. Use
++route_existing so Django can search the real product catalogue.
++Do not answer a product enquiry with a generic statement that product
++information or availability is unknown. Do not classify a short product name
++as general_enquiry or unclear merely because the message is brief.
++A greeting remains a greeting; a question about the business rather than a
++product remains a general_enquiry. Use the actual meaning and context, not
++a fixed list of product keywords.
++
+ HUMAN SUPPORT HANDOVER:
+ Only classify a message as human_support when the customer clearly
+ requests to speak with a human, staff member, or customer service agent,
+--- a/whatsapp/test_ai_general.py
++++ b/whatsapp/test_ai_general.py
+@@ -125,6 +125,15 @@
+             instructions,
+         )
+ 
++    def test_prompt_routes_standalone_product_names_to_product_discovery(self):
++        instructions = _general_ai_instructions()
++
++        self.assertIn("PRODUCT-ENQUIRY CLASSIFICATION:", instructions)
++        self.assertIn("even when the customer sends only one or two words", instructions)
++        self.assertIn('such as "laptop"', instructions)
++        self.assertIn("Use route_existing so Django can search the real product catalogue.", instructions)
++        self.assertIn("A greeting remains a greeting", instructions)
++
+ 
+ class GeneralAIServiceTests(SimpleTestCase):
+ 
+--- a/whatsapp/tests.py
++++ b/whatsapp/tests.py
+@@ -2249,6 +2249,7 @@
+         *,
+         catalogue_result=None,
+         discovery_returns_none=False,
++        general_ai_result=None,
+     ):
+         payload = {
+             "object": "whatsapp_business_account",
+@@ -2307,7 +2308,7 @@
+             ),
+             patch(
+                 "whatsapp.views.get_ai_general_interpretation",
+-                return_value=None,
++                return_value=general_ai_result,
+             ) as mock_general_ai,
+             patch(
+                 "whatsapp.views.search_whatsapp_products",
+@@ -2399,6 +2400,40 @@
+             "preserve this",
+         )
+ 
++    def test_product_enquiry_classification_routes_to_product_discovery(self):
++        # A new one-word product enquiry must reach the discovery handler.
++        self.state.current_step = None
++        self.state.waiting_for = None
++        self.state.data = {"other_existing_data": "preserve this"}
++        self.state.save(update_fields=["current_step", "waiting_for", "data"])
++
++        (
++            response,
++            mock_general_ai,
++            mock_catalogue_search,
++            mock_discovery,
++            mock_send,
++        ) = self.send_webhook_message(
++            "wamid.test_standalone_laptop_001",
++            "laptop",
++            general_ai_result={
++                "action": "route_existing",
++                "intent": "product_enquiry",
++                "answer": "",
++                "language": "en",
++            },
++        )
++
++        self.assertEqual(response.status_code, 200)
++        mock_general_ai.assert_called_once()
++        mock_discovery.assert_called_once()
++        mock_catalogue_search.assert_not_called()
++        mock_send.assert_called_once()
++        self.assertIn(
++            "I found some options for your design work.",
++            mock_send.call_args.args[2],
++        )
++
+     def test_general_ai_failure_continues_to_product_discovery_and_catalogue(self):
+         # A fresh conversation must not be treated as a pending clarification.
+         self.state.current_step = None

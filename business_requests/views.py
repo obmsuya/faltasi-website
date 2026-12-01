@@ -572,6 +572,7 @@ def gis_map_data(request):
                 "reference": str(record.reference),
                 "subject_name": record.subject_name,
                 "subject_phone": record.subject_phone,
+                "contact_person_name": record.contact_person_name,
                 "collector_name": record.collector_name,
                 "collector_phone": record.collector_phone,
                 "location_name": record.location_name,
@@ -644,6 +645,7 @@ def gis_create_location(request):
 
     subject_name = request.POST.get("subject_name", "").strip()
     subject_phone = request.POST.get("subject_phone", "").strip()
+    contact_person_name = request.POST.get("contact_person_name", "").strip()
     location_name = request.POST.get("location_name", "").strip()
     location_address = request.POST.get("location_address", "").strip()
     location_description = request.POST.get(
@@ -685,6 +687,7 @@ def gis_create_location(request):
 
         subject_name=subject_name,
         subject_phone=subject_phone,
+        contact_person_name=contact_person_name,
 
         latitude=latitude,
         longitude=longitude,
@@ -718,6 +721,7 @@ def gis_create_location(request):
                 new_values={
                     "subject_name": record.subject_name,
                     "subject_phone": record.subject_phone,
+                    "contact_person_name": record.contact_person_name,
                     "latitude": str(record.latitude),
                     "longitude": str(record.longitude),
                     "location_name": record.location_name,
@@ -806,6 +810,7 @@ def gis_update_location(request, reference):
             old_values = {
                 "subject_name": record.subject_name,
                 "subject_phone": record.subject_phone,
+                "contact_person_name": record.contact_person_name,
                 "latitude": str(record.latitude),
                 "longitude": str(record.longitude),
                 "location_name": record.location_name,
@@ -821,6 +826,11 @@ def gis_update_location(request, reference):
             subject_phone = request.POST.get(
                 "subject_phone",
                 record.subject_phone,
+            ).strip()
+
+            contact_person_name = request.POST.get(
+                "contact_person_name",
+                record.contact_person_name,
             ).strip()
 
             location_name = request.POST.get(
@@ -875,6 +885,7 @@ def gis_update_location(request, reference):
 
             record.subject_name = subject_name
             record.subject_phone = subject_phone
+            record.contact_person_name = contact_person_name
             record.location_name = location_name
             record.location_address = location_address
             record.location_description = location_description
@@ -1379,6 +1390,7 @@ def gis_export_csv(request):
         "Reference",
         "Subject Name",
         "Subject Phone",
+        "Contact Person",
         "Collector Name",
         "Collector Phone",
         "Location Name",
@@ -1398,6 +1410,7 @@ def gis_export_csv(request):
             str(record.reference),
             record.subject_name,
             record.subject_phone,
+            record.contact_person_name,
             record.collector_name,
             record.collector_phone,
             record.location_name,
@@ -5324,3 +5337,90 @@ def organization_toggle_status(request, organization_id):
         organization.save(update_fields=["status", "updated_by", "updated_at"])
         messages.success(request, f"{organization.name} status changed to {organization.get_status_display()}.")
     return redirect("business_requests:organization_management")
+
+@login_required
+def gis_daily_report(request):
+    """Daily location report for the active organization."""
+    from datetime import date
+
+    organization = get_user_organization(request.user, request=request)
+    if not organization:
+        return HttpResponseForbidden("No active organization.")
+
+    is_active_member = OrganizationMember.objects.filter(
+        organization=organization, user=request.user, is_active=True
+    ).exists()
+    if not is_active_member and not is_platform_administrator(request.user):
+        return HttpResponseForbidden("You are not an active member of this organization.")
+
+    raw_date = request.GET.get("date", "").strip()
+    try:
+        report_date = date.fromisoformat(raw_date) if raw_date else timezone.localdate()
+    except ValueError:
+        report_date = timezone.localdate()
+
+    records = WhatsAppLocationRecord.objects.filter(
+        organization=organization, is_deleted=False, created_at__date=report_date
+    ).order_by("created_at")
+
+    context = {
+        "organization": organization,
+        "report_date": report_date,
+        "records": records,
+        "total_count": records.count(),
+        "approved_count": records.filter(status="approved").count(),
+        "pending_count": records.filter(status="pending_review").count(),
+        "rejected_count": records.filter(status="rejected").count(),
+        "excel_url": "business_requests:gis_daily_report_excel",
+    }
+    return render(request, "business_requests/gis_daily_report.html", context)
+
+
+@login_required
+def gis_daily_report_excel(request):
+    """Export the active organization's selected daily report to XLSX."""
+    from datetime import date
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment
+    from openpyxl.utils import get_column_letter
+
+    organization = get_user_organization(request.user, request=request)
+    if not organization:
+        return HttpResponseForbidden("No active organization.")
+    is_active_member = OrganizationMember.objects.filter(
+        organization=organization, user=request.user, is_active=True
+    ).exists()
+    if not is_active_member and not is_platform_administrator(request.user):
+        return HttpResponseForbidden("You are not an active member of this organization.")
+
+    raw_date = request.GET.get("date", "").strip()
+    try:
+        report_date = date.fromisoformat(raw_date) if raw_date else timezone.localdate()
+    except ValueError:
+        return JsonResponse({"error": "Invalid report date. Use YYYY-MM-DD."}, status=400)
+
+    records = WhatsAppLocationRecord.objects.filter(
+        organization=organization, is_deleted=False, created_at__date=report_date
+    ).order_by("created_at")
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Daily Locations"
+    sheet.append([f"{organization.name} - Daily Location Report - {report_date.isoformat()}"])
+    sheet.append(["Reference", "Subject", "Subject Phone", "Contact Person", "Collector", "Location", "Address", "Latitude", "Longitude", "Status", "Source", "Created At", "Collected At"])
+    for cell in sheet[2]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="263D65")
+        cell.alignment = Alignment(wrap_text=True)
+    for record in records:
+        sheet.append([str(record.reference), record.subject_name, record.subject_phone, record.contact_person_name, record.collector_name, record.location_name, record.location_address, float(record.latitude), float(record.longitude), record.get_status_display(), record.get_source_display(), timezone.localtime(record.created_at).strftime("%Y-%m-%d %H:%M:%S"), timezone.localtime(record.collected_at).strftime("%Y-%m-%d %H:%M:%S") if record.collected_at else ""])
+    for column in sheet.columns:
+        max_length = min(max(len(str(cell.value or "")) for cell in column) + 2, 40)
+        sheet.column_dimensions[get_column_letter(column[0].column)].width = max(max_length, 12)
+    sheet.freeze_panes = "A3"
+    sheet.auto_filter.ref = sheet.dimensions
+
+    response = HttpResponse(content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response["Content-Disposition"] = f'attachment; filename="gis_daily_report_{report_date.isoformat()}.xlsx"'
+    workbook.save(response)
+    return response

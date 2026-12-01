@@ -195,6 +195,9 @@
 
     <div class="gis-toolbar">
 
+        <button type="button" id="gisAddLocation">Add location (click map)</button>
+        <a href="{% url 'business_requests:gis_daily_report' %}" style="padding:10px 12px;border-radius:7px;background:#263d65;color:#fff;text-decoration:none;">Daily report</a>
+
         <input
             type="search"
             id="gisSearch"
@@ -335,12 +338,81 @@ import * as maplibregl from
         addRow("Address", properties.location_address);
         addRow("Collector", properties.collector_name);
         addRow("Subject phone", properties.subject_phone);
+        addRow("Contact person", properties.contact_person_name);
         addRow("Status", properties.status_label);
         addRow("Latitude", properties.latitude);
         addRow("Longitude", properties.longitude);
         addRow("Source", properties.source);
+        addRow("Reference", properties.reference);
+
+        const actions = document.createElement("div");
+        actions.style.cssText = "display:flex;gap:8px;margin-top:10px;";
+        const editButton = document.createElement("button");
+        editButton.type = "button";
+        editButton.textContent = "Edit / move";
+        editButton.addEventListener("click", function () { editLocation(properties); });
+        actions.append(editButton);
+        {% if can_manage_locations %}
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.textContent = "Delete";
+        deleteButton.addEventListener("click", function () { deleteLocation(properties.reference); });
+        actions.appendChild(deleteButton);
+        {% endif %}
+        container.appendChild(actions);
 
         return container;
+    }
+
+    function csrfToken() {
+        const item = document.cookie.split(";").map(v => v.trim()).find(v => v.startsWith("csrftoken="));
+        return item ? decodeURIComponent(item.split("=").slice(1).join("=")) : "";
+    }
+
+    function postForm(url, values) {
+        const body = new URLSearchParams(values);
+        return fetch(url, { method: "POST", credentials: "same-origin", headers: {
+            "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+            "X-CSRFToken": csrfToken(), "Accept": "application/json"
+        }, body }).then(async response => {
+            const data = await response.json();
+            if (!response.ok || !data.success) throw new Error(data.error || JSON.stringify(data.errors || data));
+            return data;
+        });
+    }
+
+    const createUrl = "{% url 'business_requests:gis_create_location' %}";
+    const updateUrlTemplate = "{% url 'business_requests:gis_update_location' '00000000-0000-0000-0000-000000000000' %}";
+    const deleteUrlTemplate = "{% url 'business_requests:gis_delete_location' '00000000-0000-0000-0000-000000000000' %}";
+    let addingLocation = false;
+
+    function editLocation(p) {
+        const subject = prompt("Subject / building name:", p.subject_name || "");
+        if (subject === null) return;
+        const phone = prompt("Subject phone:", p.subject_phone || "");
+        if (phone === null) return;
+        const contact = prompt("Contact person:", p.contact_person_name || "");
+        if (contact === null) return;
+        const location = prompt("Location name:", p.location_name || "");
+        if (location === null) return;
+        const address = prompt("Address:", p.location_address || "");
+        if (address === null) return;
+        const coords = prompt("Coordinates as latitude,longitude:", `${p.latitude},${p.longitude}`);
+        if (coords === null) return;
+        const parts = coords.split(",").map(v => v.trim());
+        if (parts.length !== 2) { alert("Enter latitude,longitude."); return; }
+        const url = updateUrlTemplate.replace("00000000-0000-0000-0000-000000000000", p.reference);
+        postForm(url, { subject_name: subject, subject_phone: phone, contact_person_name: contact,
+            location_name: location, location_address: address, location_description: p.location_description || "",
+            latitude: parts[0], longitude: parts[1] })
+            .then(() => loadLocations()).catch(error => alert(error.message));
+    }
+
+    function deleteLocation(reference) {
+        if (!confirm("Delete this location? It will be soft-deleted and retained in history.")) return;
+        const url = deleteUrlTemplate.replace("00000000-0000-0000-0000-000000000000", reference);
+        postForm(url, { reason: "Deleted from GIS map." })
+            .then(() => loadLocations()).catch(error => alert(error.message));
     }
 
     function fitPoints() {
@@ -498,7 +570,28 @@ import * as maplibregl from
                 .addTo(map);
         });
 
+        map.on("click", function (event) {
+            if (!addingLocation) return;
+            addingLocation = false;
+            document.getElementById("gisAddLocation").textContent = "Add location (click map)";
+            const subject = prompt("Subject / building name:");
+            if (!subject) return;
+            const phone = prompt("Subject phone (optional):", "") || "";
+            const contact = prompt("Contact person (optional):", "") || "";
+            const location = prompt("Location name:", "") || "";
+            const address = prompt("Address (optional):", "") || "";
+            postForm(createUrl, { subject_name: subject, subject_phone: phone, contact_person_name: contact,
+                location_name: location, location_address: address, location_description: "",
+                latitude: event.lngLat.lat.toFixed(7), longitude: event.lngLat.lng.toFixed(7) })
+                .then(() => loadLocations()).catch(error => alert(error.message));
+        });
+
         loadLocations();
+    });
+
+    document.getElementById("gisAddLocation").addEventListener("click", function () {
+        addingLocation = !addingLocation;
+        this.textContent = addingLocation ? "Click map to place point… (cancel)" : "Add location (click map)";
     });
 
     // Map loading errors.

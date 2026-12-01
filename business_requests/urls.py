@@ -45,6 +45,8 @@ urlpatterns = [
     path("organizations/<int:organization_id>/status/", views.organization_toggle_status, name="organization_toggle_status"),
     path("gis-map/", views.gis_map, name="gis_map"),
     path("gis-map/data/", views.gis_map_data, name="gis_map_data"),
+    path("gis-map/daily-report/", views.gis_daily_report, name="gis_daily_report"),
+    path("gis-map/daily-report/excel/", views.gis_daily_report_excel, name="gis_daily_report_excel"),
     path(
         "gis-map/create/",
         views.gis_create_location,

@@ -1,0 +1,46 @@
+{% extends "main/base_business.html" %}
+
+{% block title %}Daily GIS Report | Faltasi{% endblock %}
+{% block page_heading %}Daily GIS Report{% endblock %}
+
+{% block extra_head %}
+<style>
+.report-wrap{display:flex;flex-direction:column;gap:18px;color:#263247}.report-toolbar,.report-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px}.report-toolbar{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.report-toolbar label{display:flex;flex-direction:column;gap:6px;font-size:13px}.report-toolbar input,.report-toolbar button,.report-toolbar a{padding:10px 13px;border:1px solid #d5deea;border-radius:7px}.report-toolbar button,.report-toolbar a{background:#263d65;color:#fff;text-decoration:none;cursor:pointer}.report-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.report-stat{background:#fff;padding:16px;border:1px solid #e2e8f0;border-radius:10px}.report-stat strong{display:block;font-size:24px;color:#263d65}.report-stat span{font-size:13px;color:#64748b}.report-table-wrap{overflow-x:auto}.report-table{width:100%;border-collapse:collapse;font-size:13px}.report-table th,.report-table td{padding:10px;border-bottom:1px solid #e2e8f0;text-align:left;white-space:nowrap}.report-table th{background:#f1f5f9;color:#334155}.report-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}@media(max-width:700px){.report-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}@media print{.report-toolbar,.no-print{display:none!important}.report-card,.report-stat{box-shadow:none;border:1px solid #bbb}.report-table{font-size:10px}}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="report-wrap">
+  <div class="report-heading">
+    <div><h2>{{ organization.name }} — Daily Location Report</h2><p>Records entered on {{ report_date|date:"d M Y" }} (local date).</p></div>
+    <a class="no-print" href="{% url 'business_requests:gis_map' %}">Back to GIS map</a>
+  </div>
+  <form class="report-toolbar no-print" method="get">
+    <label>Report date<input type="date" name="date" value="{{ report_date|date:'Y-m-d' }}"></label>
+    <button type="submit">View report</button>
+    <a href="{% url 'business_requests:gis_daily_report_excel' %}?date={{ report_date|date:'Y-m-d' }}">Download Excel</a>
+    <button type="button" onclick="window.print()">Print / Save PDF</button>
+  </form>
+  <div class="report-stats">
+    <div class="report-stat"><strong>{{ total_count }}</strong><span>Total locations entered</span></div>
+    <div class="report-stat"><strong>{{ approved_count }}</strong><span>Approved</span></div>
+    <div class="report-stat"><strong>{{ pending_count }}</strong><span>Pending review</span></div>
+    <div class="report-stat"><strong>{{ rejected_count }}</strong><span>Rejected</span></div>
+  </div>
+  <div class="report-card">
+    <h3>Location records</h3>
+    <div class="report-table-wrap">
+      <table class="report-table">
+        <thead><tr><th>Time entered</th><th>Subject / Building</th><th>Contact person</th><th>Phone</th><th>Location</th><th>Collector</th><th>Coordinates</th><th>Status</th><th>Source</th></tr></thead>
+        <tbody>
+        {% for record in records %}
+          <tr><td>{{ record.created_at|date:"H:i" }}</td><td>{{ record.subject_name|default:"—" }}</td><td>{{ record.contact_person_name|default:"—" }}</td><td>{{ record.subject_phone|default:"—" }}</td><td>{{ record.location_name|default:record.location_address|default:"—" }}</td><td>{{ record.collector_name|default:"—" }}</td><td>{{ record.latitude }}, {{ record.longitude }}</td><td>{{ record.get_status_display }}</td><td>{{ record.get_source_display }}</td></tr>
+        {% empty %}
+          <tr><td colspan="9">No locations were entered on this date.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
