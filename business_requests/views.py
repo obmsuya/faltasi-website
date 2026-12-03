@@ -442,8 +442,8 @@ def gis_map(request):
         )
 
     can_manage_locations = bool(
-        active_membership
-        and active_membership.role in ["owner", "admin"]
+        (active_membership and active_membership.is_active)
+        or is_platform_admin
     )
 
     records = WhatsAppLocationRecord.objects.filter(
@@ -1132,12 +1132,14 @@ def gis_delete_location(request, reference):
         )
 
     # Only active owners and administrators may delete.
-    is_authorized = OrganizationMember.objects.filter(
-        organization=organization,
-        user=request.user,
-        is_active=True,
-        role__in=["owner", "admin"],
-    ).exists()
+    is_authorized = bool(
+        is_platform_administrator(request.user)
+        or OrganizationMember.objects.filter(
+            organization=organization,
+            user=request.user,
+            is_active=True,
+        ).exists()
+    )
 
     if not is_authorized:
         return JsonResponse(

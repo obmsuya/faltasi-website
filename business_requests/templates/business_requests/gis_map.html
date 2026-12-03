@@ -352,13 +352,13 @@ import * as maplibregl from
         editButton.textContent = "Edit / move";
         editButton.addEventListener("click", function () { editLocation(properties); });
         actions.append(editButton);
-        {% if can_manage_locations %}
+      
         const deleteButton = document.createElement("button");
         deleteButton.type = "button";
         deleteButton.textContent = "Delete";
         deleteButton.addEventListener("click", function () { deleteLocation(properties.reference); });
         actions.appendChild(deleteButton);
-        {% endif %}
+       
         container.appendChild(actions);
 
         return container;
