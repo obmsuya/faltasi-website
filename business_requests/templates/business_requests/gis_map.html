@@ -56,6 +56,12 @@
         border-radius: 12px;
     }
 
+    .gis-toolbar > button,
+    .gis-toolbar > a {
+        min-height: 42px;
+        box-sizing: border-box;
+    }
+
     .gis-toolbar input,
     .gis-toolbar select,
     .gis-toolbar button {
@@ -96,9 +102,14 @@
         overflow: hidden;
     }
 
+    #gisMap .maplibregl-canvas {
+        touch-action: pan-x pan-y;
+    }
+
     #gisMap.gis-box-zoom-active,
     #gisMap.gis-box-zoom-active .maplibregl-canvas {
         cursor: crosshair !important;
+        touch-action: none;
     }
 
     .gis-zoom-selection {
@@ -249,12 +260,146 @@
     }
 
     @media (max-width: 768px) {
+        .gis-page {
+            gap: 14px;
+        }
+
         .gis-stats {
             grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 9px;
+        }
+
+        .gis-stat {
+            padding: 13px;
+        }
+
+        .gis-stat strong {
+            font-size: 21px;
+        }
+
+        .gis-toolbar {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+            padding: 10px;
+        }
+
+        .gis-toolbar input,
+        .gis-toolbar select,
+        .gis-toolbar button,
+        .gis-toolbar > a {
+            width: 100%;
+            min-width: 0;
+            min-height: 44px;
+            box-sizing: border-box;
+            font-size: 14px;
+        }
+
+        .gis-toolbar input {
+            grid-column: 1 / -1;
         }
 
         #gisMap {
-            height: 500px;
+            height: min(62vh, 560px);
+            min-height: 360px;
+        }
+
+        .gis-map-card {
+            padding: 8px;
+        }
+
+        .gis-popup {
+            min-width: 0;
+            max-width: min(78vw, 300px);
+            overflow-wrap: anywhere;
+        }
+
+        .gis-popup button {
+            min-height: 40px;
+        }
+
+        .gis-legend {
+            gap: 10px;
+            font-size: 12px;
+        }
+    }
+
+    @media (max-width: 420px) {
+        .gis-heading h1 {
+            font-size: 22px;
+        }
+
+        .gis-stats {
+            gap: 7px;
+        }
+
+        .gis-stat {
+            padding: 10px;
+        }
+
+        .gis-stat strong {
+            font-size: 19px;
+        }
+
+        .gis-toolbar {
+            grid-template-columns: 1fr 1fr;
+        }
+
+        #gisMap {
+            height: 58vh;
+            min-height: 320px;
+        }
+
+        .gis-google-modal {
+            inset: 0;
+            padding: 0;
+            align-items: stretch;
+        }
+
+        .gis-google-modal-dialog {
+            width: 100%;
+            height: 100dvh;
+            max-height: 100dvh;
+            border-radius: 0;
+        }
+
+        .gis-google-modal-header {
+            align-items: flex-start;
+            padding: 10px;
+            gap: 8px;
+        }
+
+        .gis-google-modal-title {
+            font-size: 14px;
+            line-height: 1.35;
+        }
+
+        .gis-google-modal-actions {
+            flex-shrink: 0;
+            gap: 6px;
+        }
+
+        .gis-google-modal-actions a,
+        .gis-google-modal-close {
+            min-height: 40px;
+            padding: 9px 10px;
+            font-size: 12px;
+        }
+    }
+
+    @media (max-width: 350px) {
+        .gis-google-modal-header {
+            flex-wrap: wrap;
+        }
+
+        .gis-google-modal-actions {
+            width: 100%;
+        }
+
+        .gis-google-modal-actions a,
+        .gis-google-modal-close {
+            flex: 1;
+            text-align: center;
         }
     }
 </style>
