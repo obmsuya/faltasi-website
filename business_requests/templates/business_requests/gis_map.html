@@ -88,11 +88,115 @@
     }
 
     #gisMap {
+        position: relative;
         width: 100%;
         height: 650px;
         border-radius: 12px;
         border: 1px solid #d8e0eb;
         overflow: hidden;
+    }
+
+    #gisMap.gis-box-zoom-active,
+    #gisMap.gis-box-zoom-active .maplibregl-canvas {
+        cursor: crosshair !important;
+    }
+
+    .gis-zoom-selection {
+        position: absolute;
+        z-index: 10;
+        display: none;
+        border: 2px solid #405fa5;
+        background: rgba(64, 95, 165, 0.16);
+        pointer-events: none;
+    }
+
+    #gisZoomBox.is-active {
+        background: #263d65;
+        outline: 2px solid rgba(64, 95, 165, 0.2);
+    }
+
+    .gis-google-modal {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: rgba(15, 23, 42, 0.68);
+    }
+
+    .gis-google-modal.is-open {
+        display: flex;
+    }
+
+    .gis-google-modal-dialog {
+        display: flex;
+        flex-direction: column;
+        width: min(100%, 1000px);
+        height: min(85vh, 720px);
+        overflow: hidden;
+        background: #fff;
+        border-radius: 12px;
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+    }
+
+    .gis-google-modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 16px;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    .gis-google-modal-title {
+        margin: 0;
+        color: #263247;
+        font-size: 16px;
+        font-weight: 700;
+    }
+
+    .gis-google-modal-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .gis-google-modal-actions a,
+    .gis-google-modal-close {
+        display: inline-block;
+        padding: 8px 11px;
+        border: 0;
+        border-radius: 6px;
+        background: #e8f0fe;
+        color: #174ea6;
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+    }
+
+    .gis-google-modal-close {
+        background: #edf0f5;
+        color: #263247;
+    }
+
+    .gis-google-modal-frame {
+        flex: 1;
+        width: 100%;
+        min-height: 0;
+        border: 0;
+    }
+
+    @media (max-width: 600px) {
+        .gis-google-modal {
+            padding: 8px;
+        }
+
+        .gis-google-modal-dialog {
+            height: 90vh;
+        }
     }
 
     #gisMapMessage {
@@ -223,6 +327,10 @@
             Fit all points
         </button>
 
+        <button type="button" id="gisZoomBox" aria-pressed="false">
+            Draw rectangle to zoom
+        </button>
+
     </div>
 
     <div class="gis-map-card">
@@ -254,6 +362,26 @@
 
 </div>
 
+<div id="gisGoogleMapsModal" class="gis-google-modal" aria-hidden="true">
+    <div class="gis-google-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="gisGoogleMapsTitle">
+        <div class="gis-google-modal-header">
+            <h2 id="gisGoogleMapsTitle" class="gis-google-modal-title">Location in Google Maps</h2>
+            <div class="gis-google-modal-actions">
+                <a id="gisGoogleMapsDirections" href="#" target="_blank" rel="noopener noreferrer">Get directions</a>
+                <button type="button" id="gisGoogleMapsClose" class="gis-google-modal-close">Close</button>
+            </div>
+        </div>
+        <iframe
+            id="gisGoogleMapsFrame"
+            class="gis-google-modal-frame"
+            title="Google Maps location"
+            loading="lazy"
+            referrerpolicy="no-referrer-when-downgrade"
+            allowfullscreen
+        ></iframe>
+    </div>
+</div>
+
 {% endblock %}
 
 
@@ -268,6 +396,56 @@ import * as maplibregl from
     const dataUrl = "{% url 'business_requests:gis_map_data' %}";
 
     const message = document.getElementById("gisMapMessage");
+
+    const googleMapsModal = document.getElementById("gisGoogleMapsModal");
+    const googleMapsFrame = document.getElementById("gisGoogleMapsFrame");
+    const googleMapsTitle = document.getElementById("gisGoogleMapsTitle");
+    const googleMapsDirections = document.getElementById("gisGoogleMapsDirections");
+    const googleMapsClose = document.getElementById("gisGoogleMapsClose");
+
+    function openGoogleMapsPopup(latitude, longitude, locationName) {
+        const coordinates = `${latitude},${longitude}`;
+        googleMapsTitle.textContent = locationName || "Location in Google Maps";
+        googleMapsFrame.src =
+            "https://www.google.com/maps?q=" + encodeURIComponent(coordinates) + "&output=embed";
+        googleMapsDirections.href = "#";
+        googleMapsDirections.dataset.destination = coordinates;
+        googleMapsDirections.textContent = "Get directions";
+        googleMapsDirections.onclick = function (event) {
+            event.preventDefault();
+            const destination = this.dataset.destination;
+            googleMapsFrame.src =
+                "https://www.google.com/maps?output=embed&saddr=" +
+                encodeURIComponent("My Location") +
+                "&daddr=" + encodeURIComponent(destination);
+            googleMapsTitle.textContent = (locationName || "Location") + " — Directions";
+            this.textContent = "Show location";
+            this.onclick = function (showEvent) {
+                showEvent.preventDefault();
+                openGoogleMapsPopup(latitude, longitude, locationName);
+            };
+        };
+        googleMapsModal.classList.add("is-open");
+        googleMapsModal.setAttribute("aria-hidden", "false");
+    }
+
+    function closeGoogleMapsPopup() {
+        googleMapsModal.classList.remove("is-open");
+        googleMapsModal.setAttribute("aria-hidden", "true");
+        googleMapsFrame.src = "";
+    }
+
+    googleMapsClose.addEventListener("click", closeGoogleMapsPopup);
+
+    googleMapsModal.addEventListener("click", function (event) {
+        if (event.target === googleMapsModal) closeGoogleMapsPopup();
+    });
+
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && googleMapsModal.classList.contains("is-open")) {
+            closeGoogleMapsPopup();
+        }
+    });
 
     const statusColors = {
         pending_review: "#e6a23c",
@@ -296,6 +474,114 @@ import * as maplibregl from
         new maplibregl.NavigationControl(),
         "top-right"
     );
+
+    // Drag a rectangle on the map to zoom into the selected area.
+    const zoomBoxButton = document.getElementById("gisZoomBox");
+    const mapContainer = document.getElementById("gisMap");
+    const selectionBox = document.createElement("div");
+    selectionBox.className = "gis-zoom-selection";
+    mapContainer.appendChild(selectionBox);
+
+    let boxZoomActive = false;
+    let boxZoomDragging = false;
+    let boxZoomStart = null;
+    let previousDragPanEnabled = true;
+
+    function setBoxZoomMode(active) {
+        boxZoomActive = active;
+        zoomBoxButton.classList.toggle("is-active", active);
+        zoomBoxButton.setAttribute("aria-pressed", String(active));
+        zoomBoxButton.textContent = active
+            ? "Cancel rectangle zoom"
+            : "Draw rectangle to zoom";
+        mapContainer.classList.toggle("gis-box-zoom-active", active);
+
+        if (!active) {
+            boxZoomDragging = false;
+            boxZoomStart = null;
+            selectionBox.style.display = "none";
+            map.dragPan.enable();
+        }
+    }
+
+    function getMapPixel(event) {
+        const rect = map.getCanvas().getBoundingClientRect();
+        return [event.clientX - rect.left, event.clientY - rect.top];
+    }
+
+    map.getCanvasContainer().addEventListener("pointerdown", function (event) {
+        if (!boxZoomActive || event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+
+        boxZoomDragging = true;
+        boxZoomStart = getMapPixel(event);
+        previousDragPanEnabled = map.dragPan.isEnabled();
+        map.dragPan.disable();
+
+        selectionBox.style.left = boxZoomStart[0] + "px";
+        selectionBox.style.top = boxZoomStart[1] + "px";
+        selectionBox.style.width = "0px";
+        selectionBox.style.height = "0px";
+        selectionBox.style.display = "block";
+    }, true);
+
+    window.addEventListener("pointermove", function (event) {
+        if (!boxZoomDragging || !boxZoomStart) return;
+        const current = getMapPixel(event);
+        selectionBox.style.left = Math.min(boxZoomStart[0], current[0]) + "px";
+        selectionBox.style.top = Math.min(boxZoomStart[1], current[1]) + "px";
+        selectionBox.style.width = Math.abs(current[0] - boxZoomStart[0]) + "px";
+        selectionBox.style.height = Math.abs(current[1] - boxZoomStart[1]) + "px";
+    });
+
+    window.addEventListener("pointerup", function (event) {
+        if (!boxZoomDragging || !boxZoomStart) return;
+        const start = boxZoomStart;
+        const end = getMapPixel(event);
+        const width = Math.abs(end[0] - start[0]);
+        const height = Math.abs(end[1] - start[1]);
+
+        boxZoomDragging = false;
+        boxZoomStart = null;
+        selectionBox.style.display = "none";
+        if (previousDragPanEnabled) map.dragPan.enable();
+
+        if (width < 8 || height < 8) {
+            message.textContent = "Draw a larger rectangle to zoom into an area.";
+            return;
+        }
+
+        const northWest = map.unproject([
+            Math.min(start[0], end[0]),
+            Math.min(start[1], end[1])
+        ]);
+        const southEast = map.unproject([
+            Math.max(start[0], end[0]),
+            Math.max(start[1], end[1])
+        ]);
+
+        // LngLatBounds expects southwest first, then northeast.
+        const southWest = [northWest.lng, southEast.lat];
+        const northEast = [southEast.lng, northWest.lat];
+
+        map.fitBounds(
+            new maplibregl.LngLatBounds(southWest, northEast),
+            { padding: 30, duration: 700 }
+        );
+        setBoxZoomMode(false);
+    });
+
+    window.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && boxZoomActive) setBoxZoomMode(false);
+    });
+
+    zoomBoxButton.addEventListener("click", function () {
+        setBoxZoomMode(!boxZoomActive);
+        if (boxZoomActive) {
+            message.textContent = "Drag a rectangle on the map to zoom into that area.";
+        }
+    });
 
     // Scale control.
     map.addControl(
@@ -346,7 +632,26 @@ import * as maplibregl from
         addRow("Reference", properties.reference);
 
         const actions = document.createElement("div");
-        actions.style.cssText = "display:flex;gap:8px;margin-top:10px;";
+        actions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;";
+
+        const latitude = Number(properties.latitude);
+        const longitude = Number(properties.longitude);
+
+        if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+            const coordinates = `${latitude},${longitude}`;
+
+            const googleMapsButton = document.createElement("button");
+            googleMapsButton.type = "button";
+            googleMapsButton.textContent = "View in Google Maps";
+            googleMapsButton.style.cssText =
+                "display:inline-block;padding:7px 10px;border:0;border-radius:6px;" +
+                "background:#e8f0fe;color:#174ea6;font-weight:600;cursor:pointer;";
+            googleMapsButton.addEventListener("click", function () {
+                openGoogleMapsPopup(latitude, longitude, properties.location_name || properties.subject_name || "Location");
+            });
+            actions.appendChild(googleMapsButton);
+        }
+
         const editButton = document.createElement("button");
         editButton.type = "button";
         editButton.textContent = "Edit / move";
