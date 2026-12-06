@@ -476,6 +476,10 @@
             Draw rectangle to zoom
         </button>
 
+        <button type="button" id="gisLiveLocation" aria-pressed="false">
+            Show my live location
+        </button>
+
     </div>
 
     <div class="gis-map-card">
@@ -501,6 +505,9 @@
 
         <p id="gisMapMessage" aria-live="polite">
             Loading map...
+        </p>
+        <p id="gisLiveLocationMessage" aria-live="polite" style="margin:6px 2px 0;color:#536176;font-size:13px;">
+            Live location is off.
         </p>
 
     </div>
@@ -612,6 +619,96 @@ import * as maplibregl from
         center: [39.26951, -6.82349],
         zoom: 11,
         attributionControl: true
+    });
+
+    // Opt-in live GPS location from the phone/browser.
+    const liveLocationButton = document.getElementById("gisLiveLocation");
+    const liveLocationMessage = document.getElementById("gisLiveLocationMessage");
+    let liveLocationWatchId = null;
+    let liveLocationMarker = null;
+    let hasCenteredOnLiveLocation = false;
+
+    function stopLiveLocation() {
+        if (liveLocationWatchId !== null) {
+            navigator.geolocation.clearWatch(liveLocationWatchId);
+            liveLocationWatchId = null;
+        }
+        liveLocationButton.textContent = "Show my live location";
+        liveLocationButton.setAttribute("aria-pressed", "false");
+        liveLocationMessage.textContent = "Live location is off.";
+    }
+
+    function startLiveLocation() {
+        if (!("geolocation" in navigator)) {
+            liveLocationMessage.textContent = "This browser does not support device location.";
+            return;
+        }
+        if (!window.isSecureContext) {
+            liveLocationMessage.textContent = "Device location requires a secure HTTPS connection.";
+            return;
+        }
+
+        liveLocationButton.textContent = "Stop live location";
+        liveLocationButton.setAttribute("aria-pressed", "true");
+        liveLocationMessage.textContent = "Requesting phone location permission...";
+
+        liveLocationWatchId = navigator.geolocation.watchPosition(
+            function (position) {
+                const point = [position.coords.longitude, position.coords.latitude];
+                const accuracy = Math.round(position.coords.accuracy || 0);
+
+                if (!liveLocationMarker) {
+                    const markerElement = document.createElement("div");
+                    markerElement.style.cssText =
+                        "width:18px;height:18px;border:3px solid #fff;border-radius:50%;" +
+                        "background:#1677ff;box-shadow:0 0 0 7px rgba(22,119,255,.22),0 1px 5px rgba(0,0,0,.45);";
+                    liveLocationMarker = new maplibregl.Marker({
+                        element: markerElement,
+                        anchor: "center"
+                    }).setLngLat(point).addTo(map);
+                } else {
+                    liveLocationMarker.setLngLat(point);
+                }
+
+                if (!hasCenteredOnLiveLocation) {
+                    map.flyTo({ center: point, zoom: 16, duration: 900 });
+                    hasCenteredOnLiveLocation = true;
+                }
+
+                liveLocationMessage.textContent =
+                    "Live location active • Accuracy about " + accuracy +
+                    " m. Updates while this page stays open.";
+            },
+            function (error) {
+                let explanation = "Unable to get your phone location.";
+                if (error.code === error.PERMISSION_DENIED) {
+                    explanation = "Location permission denied. Allow location access in your phone/browser settings.";
+                } else if (error.code === error.POSITION_UNAVAILABLE) {
+                    explanation = "Phone location unavailable. Check GPS/location services.";
+                } else if (error.code === error.TIMEOUT) {
+                    explanation = "Location request timed out. Try again where GPS reception is better.";
+                }
+                liveLocationMessage.textContent = explanation;
+                stopLiveLocation();
+            },
+            { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 }
+        );
+    }
+
+    liveLocationButton.addEventListener("click", function () {
+        if (liveLocationWatchId !== null) {
+            stopLiveLocation();
+        } else {
+            hasCenteredOnLiveLocation = false;
+            startLiveLocation();
+        }
+    });
+
+    window.addEventListener("pagehide", function () {
+        if (liveLocationWatchId !== null && "geolocation" in navigator) {
+            navigator.geolocation.clearWatch(liveLocationWatchId);
+            liveLocationWatchId = null;
+        }
     });
 
     // Navigation controls.
