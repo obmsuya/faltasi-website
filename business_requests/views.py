@@ -45,6 +45,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.db import IntegrityError, transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 
 from business_requests.models import Department, DepartmentMember
@@ -452,20 +453,22 @@ def gis_map(request):
         location__isnull=False,
     )
 
+    # Fetch all four map statistics with one database query.
+    location_stats = records.aggregate(
+        total=Count("pk"),
+        pending=Count("pk", filter=Q(status="pending_review")),
+        approved=Count("pk", filter=Q(status="approved")),
+        rejected=Count("pk", filter=Q(status="rejected")),
+    )
+
     context = {
         "organization": organization,
         "is_platform_admin": is_platform_admin,
         "can_manage_locations": can_manage_locations,
-        "location_count": records.count(),
-        "pending_count": records.filter(
-            status="pending_review"
-        ).count(),
-        "approved_count": records.filter(
-            status="approved"
-        ).count(),
-        "rejected_count": records.filter(
-            status="rejected"
-        ).count(),
+        "location_count": location_stats["total"],
+        "pending_count": location_stats["pending"],
+        "approved_count": location_stats["approved"],
+        "rejected_count": location_stats["rejected"],
         "gis_data_url": "business_requests:gis_map_data",
     }
 
@@ -513,10 +516,25 @@ def gis_map_data(request):
             is_deleted=False,
             location__isnull=False,
         )
-        .select_related(
-            "conversation",
-            "source_message",
-            "reviewed_by",
+        # Load only columns used to build the map response.
+        .only(
+            "reference",
+            "location",
+            "subject_name",
+            "subject_phone",
+            "contact_person_name",
+            "collector_name",
+            "collector_phone",
+            "location_name",
+            "location_address",
+            "location_description",
+            "latitude",
+            "longitude",
+            "accuracy_meters",
+            "source",
+            "status",
+            "collected_at",
+            "created_at",
         )
         .order_by("-created_at")
     )
@@ -542,8 +560,6 @@ def gis_map_data(request):
     search = request.GET.get("q", "").strip()
 
     if search:
-        from django.db.models import Q
-
         records = records.filter(
             Q(subject_name__icontains=search)
             | Q(subject_phone__icontains=search)
